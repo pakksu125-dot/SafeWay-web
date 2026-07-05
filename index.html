@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SafeWay — Open Source</title>
+
+    <!-- Подключаем Манифест PWA -->
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#121212">
+
+    <!-- Стили Leaflet -->
+    <link rel="stylesheet" href="https://unpkg.com" />
+    <link rel="stylesheet" href="https://unpkg.com" />
+
+    <style>
+        html, body { margin: 0; padding: 0; height: 100%; width: 100%; font-family: sans-serif; background: #121212; overflow: hidden; }
+        #map { width: 100%; height: 100%; position: absolute; z-index: 1; }
+
+        .search-panel {
+            position: absolute; top: 15px; left: 10px; right: 10px; z-index: 1000;
+            background: rgba(25, 25, 25, 0.95); padding: 12px; border-radius: 16px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.1);
+        }
+        .search-panel input {
+            width: 100%; padding: 12px; border: none; border-radius: 8px;
+            background: #2a2a2a; color: white; box-sizing: border-box; font-size: 16px;
+        }
+        .search-panel button {
+            width: 100%; padding: 12px; margin-top: 8px; border: none;
+            border-radius: 8px; background: #007aff; color: white; font-weight: bold; font-size: 15px;
+        }
+        .leaflet-routing-container { display: none !important; }
+        .leaflet-layer { filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%); }
+    </style>
+</head>
+<body>
+
+    <div class="search-panel">
+        <input type="text" id="search-input" placeholder="Введите адрес (нажмите Enter)" onkeypress="if(event.key === 'Enter') searchAddress()">
+        <button onclick="clearRoute()">Очистить маршрут</button>
+    </div>
+
+    <div id="map"></div>
+
+    <script src="https://unpkg.com"></script>
+    <script src="https://unpkg.com"></script>
+
+    <script>
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/sw.js')
+                .then(() => console.log("SafeWay PWA готов"))
+                .catch(err => console.log("Ошибка PWA:", err));
+        }
+
+        const map = L.map('map').setView([55.7558, 37.6173], 13);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+        let startCoords = null;
+        let endCoords = null;
+        let routingControl = null;
+
+        navigator.geolocation.getCurrentPosition((position) => {
+            startCoords = L.latLng(position.coords.latitude, position.coords.longitude);
+            map.setView(startCoords, 15);
+            L.marker(startCoords).addTo(map).bindPopup("Вы здесь").openPopup();
+        });
+
+        function searchAddress() {
+            const query = document.getElementById('search-input').value;
+            if (!query) return;
+
+            fetch(`https://openstreetmap.org{encodeURIComponent(query)}`)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.length > 0) {
+                        const result = data[0];
+                        endCoords = L.latLng(result.lat, result.lng);
+                        buildSafeRoute();
+                    } else {
+                        alert("Адрес не найден.");
+                    }
+                })
+                .catch(err => console.error("Ошибка поиска:", err));
+        }
+
+        function buildSafeRoute() {
+            if (!startCoords || !endCoords) return;
+            if (routingControl) map.removeControl(routingControl);
+
+            routingControl = L.Routing.control({
+                waypoints: [startCoords, endCoords],
+                router: L.Routing.osrmv1({
+                    serviceUrl: 'https://project-osrm.org',
+                    profile: 'foot'
+                }),
+                lineOptions: { styles: [{ color: '#00ff66', opacity: 0.8, weight: 6 }] },
+                createMarker: function() { return null; }
+            }).addTo(map);
+
+            const bounds = L.latLngBounds(startCoords, endCoords);
+            map.fitBounds(bounds, { padding: [50, 50] });
+        }
+
+        function clearRoute() {
+            if (routingControl) map.removeControl(routingControl);
+            document.getElementById('search-input').value = "";
+            endCoords = null;
+        }
+    </script>
+</body>
+</html>
